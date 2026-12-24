@@ -173,7 +173,7 @@ class SettingsTab(QWidget):
         reply = QMessageBox.question(
             self,
             "自动安装 FFmpeg",
-            "将自动下载并安装最新版本的 FFmpeg (约 50-100 MB)。\n\n是否继续？",
+            "将从 GitHub 下载 FFmpeg，失败时自动切换到 PyPI 备用源。\n\n是否继续？",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.Yes,
         )
@@ -225,6 +225,8 @@ class SettingsTab(QWidget):
             )
 
     def _download(self) -> None:
+        self._auto_install_btn.setEnabled(False)
+        self._dl_status_label.setStyleSheet("")
         self._download_btn.setEnabled(False)
         self._detect_btn.setEnabled(False)
         self._dl_progress.setValue(0)
@@ -233,9 +235,14 @@ class SettingsTab(QWidget):
         self._dl_status_label.show()
 
         self._download_worker = DownloadWorker()
+        self._download_worker.status.connect(self._on_dl_status)
         self._download_worker.progress.connect(self._on_dl_progress)
         self._download_worker.finished.connect(self._on_dl_finished)
         self._download_worker.start()
+
+    def _on_dl_status(self, message: str) -> None:
+        self._dl_progress.setValue(0)
+        self._dl_status_label.setText(message)
 
     def _on_dl_progress(self, downloaded: int, total: int) -> None:
         if total > 0:
@@ -257,6 +264,7 @@ class SettingsTab(QWidget):
             self._dl_status_label.setText(f"下载失败: {message}")
             self._dl_status_label.setStyleSheet("color: red;")
             self._download_btn.setEnabled(True)
+            self._auto_install_btn.setEnabled(True)
             QMessageBox.critical(self, "下载失败", message)
 
     # -- Update check ----------------------------------------------------------

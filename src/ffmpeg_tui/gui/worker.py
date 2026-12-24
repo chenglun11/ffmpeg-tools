@@ -74,6 +74,7 @@ class DownloadWorker(QThread):
         finished(success, message)
     """
 
+    status = pyqtSignal(str)
     progress = pyqtSignal(int, int)
     finished = pyqtSignal(bool, str)
 
@@ -86,7 +87,7 @@ class DownloadWorker(QThread):
         asyncio.set_event_loop(loop)
         try:
             path = loop.run_until_complete(
-                self._manager.download_ffmpeg(progress_callback=self._on_progress)
+                self._manager.download_ffmpeg(self._on_progress, self.status.emit)
             )
             self.finished.emit(True, str(path))
         except Exception as exc:
@@ -143,7 +144,7 @@ class AutoInstallWorker(QThread):
         asyncio.set_event_loop(loop)
         try:
             success = loop.run_until_complete(
-                download_ffmpeg(progress_callback=self._on_progress)
+                download_ffmpeg(progress_callback=self._on_progress, raise_on_error=True)
             )
             if success:
                 self.finished.emit(True, "安装完成")

@@ -8,15 +8,15 @@
 - **视频压缩** - 自定义分辨率、码率、帧率和编码预设，智能预估输出大小
 - **Meta 专版** - 针对 WhatsApp Business API 优化的媒体转换（16MB 视频/音频，5MB 图片）
 - **自动更新检测** - 启动时自动检查新版本
-- **FFmpeg 管理** - 内置 FFmpeg 下载安装功能
+- **FFmpeg 管理** - 优先从 GitHub Releases 下载，失败时自动切换到 PyPI
 
 ## 下载安装
 
 从 [Releases](https://github.com/chenglun11/ffmpeg-tools/releases) 下载对应平台的版本：
 
-- **macOS (Apple Silicon)**: `FFmpegTools-macos-arm64.zip`
-- **Windows (x64)**: `FFmpegTools-windows-x86_64.zip`
-- **Linux (x64)**: `FFmpegTools-linux-x86_64.tar.gz`
+- **macOS (Apple Silicon)**: `FFmpegTools-0.4.5-macOS.zip`
+- **Windows (x64)**: `FFmpegTools-0.4.5-Windows.zip`
+- **Linux (x64)**: `FFmpegTools-0.4.5-Linux.tar.gz`
 
 ### macOS
 解压后双击 `FFmpegTools.app` 运行。首次打开可能需要在"系统设置 → 隐私与安全性"中允许。
@@ -26,8 +26,8 @@
 
 ### Linux
 ```bash
-tar -xzf FFmpegTools-linux-x86_64.tar.gz
-./FFmpegTools
+tar -xzf FFmpegTools-0.4.5-Linux.tar.gz
+./FFmpegTools/FFmpegTools
 ```
 
 ## 开发
@@ -47,7 +47,10 @@ python -m ffmpeg_tui.gui
 ```
 
 ### 打包
+先下载当前平台的 FFmpeg，再打包应用。构建脚本与设置页共用下载源。macOS 使用 imageio-ffmpeg，Windows 和 Linux 优先使用包含 ffprobe 的 BtbN 构建。PyPI 备用包只提供 FFmpeg，程序会校验包的 SHA-256。
+
 ```bash
+python scripts/download_ffmpeg_binaries.py
 pyinstaller ffmpeg_gui.spec --noconfirm
 ```
 

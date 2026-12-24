@@ -2,6 +2,8 @@ import platform
 from pathlib import Path
 from platformdirs import user_data_dir, user_config_dir, user_log_dir
 
+from ffmpeg_tui.ffmpeg_sources import download_urls, platform_key
+
 APP_NAME = "ffmpeg-tui"
 
 def get_platform() -> str:
@@ -20,23 +22,9 @@ def get_arch() -> str:
         return "arm64"
     return machine
 
-FFMPEG_DOWNLOAD_URLS = {
-    ("windows", "x86_64"): "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip",
-    ("windows", "arm64"): "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip",
-    ("linux", "x86_64"): "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-linux64-gpl.tar.xz",
-    ("linux", "arm64"): "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-linuxarm64-gpl.tar.xz",
-    ("macos", "x86_64"): "https://evermeet.cx/ffmpeg/getrelease",
-    ("macos", "arm64"): "https://evermeet.cx/ffmpeg/getrelease",
-}
-
 def get_download_url(plat: str | None = None, arch: str | None = None) -> str:
-    """返回 FFmpeg 下载 URL"""
-    plat = plat or get_platform()
-    arch = arch or get_arch()
-    url = FFMPEG_DOWNLOAD_URLS.get((plat, arch))
-    if not url:
-        raise ValueError(f"不支持的平台/架构组合: {plat}/{arch}")
-    return url
+    """返回当前平台的 FFmpeg 主下载地址。"""
+    return download_urls(platform_key(plat or get_platform(), arch or get_arch()))[0]
 
 def get_data_dir() -> Path:
     """获取应用数据目录"""

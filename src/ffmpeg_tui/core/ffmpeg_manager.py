@@ -1,17 +1,13 @@
 """FFmpeg installation detection, download, and management."""
 
-import asyncio
 import platform
 import shutil
 import subprocess
-import tarfile
-import zipfile
 from pathlib import Path
 from typing import Callable, Optional
 
-import httpx
-
 from ffmpeg_tui.config import FFMPEG_DIR
+from ffmpeg_tui.ffmpeg_sources import current_platform, install_ffmpeg
 
 # Subdirectory for extracted binaries
 _BIN_DIR = FFMPEG_DIR / "bin"
@@ -213,161 +209,16 @@ class FFmpegManager:
     async def download_ffmpeg(
         self,
         progress_callback: Optional[Callable[[int, Optional[int]], None]] = None,
+        status_callback: Optional[Callable[[str], None]] = None,
     ) -> Path:
-        """Download a static FFmpeg build for the current platform.
-
-        Args:
-            progress_callback: Called with (downloaded_bytes, total_bytes).
-                ``total_bytes`` may be ``None`` when the server does not
-                provide a Content-Length header.
-
-        Returns:
-            Path to the installed ffmpeg binary.
-
-        Raises:
-            RuntimeError: On network, extraction, or permission errors.
-        """
-        url = self._get_download_url()
-        FFMPEG_DIR.mkdir(parents=True, exist_ok=True)
-
-        # Determine archive filename from URL
-        archive_name = url.rsplit("/", 1)[-1]
-        archive_path = FFMPEG_DIR / archive_name
-
-        # Download
-        try:
-            async with httpx.AsyncClient(follow_redirects=True, timeout=300) as client:
-                async with client.stream("GET", url) as response:
-                    response.raise_for_status()
-                    total = (
-                        int(response.headers["content-length"])
-                        if "content-length" in response.headers
-                        else None
-                    )
-                    downloaded = 0
-                    with open(archive_path, "wb") as f:
-                        async for chunk in response.aiter_bytes(chunk_size=65536):
-                            f.write(chunk)
-                            downloaded += len(chunk)
-                            if progress_callback is not None:
-                                progress_callback(downloaded, total)
-        except httpx.HTTPStatusError as exc:
-            raise RuntimeError(
-                f"Failed to download FFmpeg: HTTP {exc.response.status_code}"
-            ) from exc
-        except httpx.HTTPError as exc:
-            raise RuntimeError(f"Network error while downloading FFmpeg: {exc}") from exc
-
-        # Extract
-        try:
-            ffmpeg_bin = self._extract_archive(archive_path, FFMPEG_DIR)
-        except Exception as exc:
-            raise RuntimeError(f"Failed to extract FFmpeg archive: {exc}") from exc
-        finally:
-            # Clean up the archive regardless of success
-            archive_path.unlink(missing_ok=True)
-
-        # Refresh cached paths
-        self._ffmpeg_path = ffmpeg_bin
-        ffprobe_bin = ffmpeg_bin.parent / f"ffprobe{_EXE_SUFFIX}"
-        self._ffprobe_path = ffprobe_bin if ffprobe_bin.is_file() else None
-
-        return ffmpeg_bin
-
-    # ------------------------------------------------------------------
-    # Internal helpers
-    # ------------------------------------------------------------------
-
-    @staticmethod
-    def _get_download_url() -> str:
-        """Return a download URL appropriate for the current platform."""
-        system = platform.system().lower()
-        machine = platform.machine().lower()
-
-        if system == "windows":
-            return (
-                "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/"
-                "ffmpeg-master-latest-win64-gpl.zip"
-            )
-        elif system == "darwin":
-            if machine == "arm64":
-                return "https://www.osxexperts.net/ffmpeg7arm.zip"
-            else:
-                return "https://www.osxexperts.net/ffmpeg7intel.zip"
-        else:  # linux
-            if machine == "aarch64":
-                return (
-                    "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/"
-                    "ffmpeg-master-latest-linuxarm64-gpl.tar.xz"
-                )
-            else:
-                return (
-                    "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/"
-                    "ffmpeg-master-latest-linux64-gpl.tar.xz"
-                )
-
-    def _extract_archive(self, archive_path: Path, target_dir: Path) -> Path:
-        """Extract an archive and copy ffmpeg/ffprobe binaries into *_BIN_DIR*.
-
-        Returns:
-            Path to the extracted ``ffmpeg`` executable.
-        """
-        _BIN_DIR.mkdir(parents=True, exist_ok=True)
-        extract_dir = target_dir / "_extract_tmp"
-
-        try:
-            # Extract
-            if archive_path.suffix == ".zip":
-                with zipfile.ZipFile(archive_path, "r") as zf:
-                    zf.extractall(extract_dir)
-            elif archive_path.name.endswith(".tar.xz"):
-                with tarfile.open(archive_path, "r:xz") as tf:
-                    tf.extractall(extract_dir)
-            else:
-                raise RuntimeError(f"Unsupported archive format: {archive_path.name}")
-
-            # Locate ffmpeg binary inside the extracted tree
-            ffmpeg_name = f"ffmpeg{_EXE_SUFFIX}"
-            ffprobe_name = f"ffprobe{_EXE_SUFFIX}"
-
-            found_ffmpeg: Optional[Path] = None
-            found_ffprobe: Optional[Path] = None
-
-            for p in extract_dir.rglob(ffmpeg_name):
-                if p.is_file():
-                    found_ffmpeg = p
-                    break
-
-            for p in extract_dir.rglob(ffprobe_name):
-                if p.is_file():
-                    found_ffprobe = p
-                    break
-
-            if found_ffmpeg is None:
-                raise RuntimeError(
-                    f"Could not find '{ffmpeg_name}' in the downloaded archive."
-                )
-
-            # Copy binaries to _BIN_DIR
-            dest_ffmpeg = _BIN_DIR / ffmpeg_name
-            shutil.copy2(found_ffmpeg, dest_ffmpeg)
-
-            if found_ffprobe is not None:
-                dest_ffprobe = _BIN_DIR / ffprobe_name
-                shutil.copy2(found_ffprobe, dest_ffprobe)
-
-            # Set executable permissions on non-Windows platforms
-            if platform.system() != "Windows":
-                dest_ffmpeg.chmod(0o755)
-                if found_ffprobe is not None:
-                    (_BIN_DIR / ffprobe_name).chmod(0o755)
-
-            return dest_ffmpeg
-
-        finally:
-            # Clean up temporary extraction directory
-            if extract_dir.exists():
-                shutil.rmtree(extract_dir, ignore_errors=True)
+        """Download and validate FFmpeg before replacing the local installation."""
+        self._ffmpeg_path = await install_ffmpeg(
+            current_platform(), _BIN_DIR, progress_callback, status_callback,
+            verify=self.verify_installation,
+        )
+        probe = _BIN_DIR / f"ffprobe{_EXE_SUFFIX}"
+        self._ffprobe_path = probe if probe.is_file() else None
+        return self._ffmpeg_path
 
     @staticmethod
     def verify_installation(path: Path) -> bool:
