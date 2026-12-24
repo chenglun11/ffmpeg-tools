@@ -27,162 +27,84 @@ jobs:
           echo "version=$v" >> "$GITHUB_OUTPUT"
         fi
 
-  build-windows:
-    name: Build Windows
+  build:
+    name: Build ${{ matrix.os }} / ${{ matrix.edition }}
     needs: version
-    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [Windows, macOS, Linux]
+        edition: [Bundled, Lite]
+        include:
+          - os: Windows
+            runner: windows-latest
+          - os: macOS
+            runner: macos-latest
+          - os: Linux
+            runner: ubuntu-latest
+    runs-on: ${{ matrix.runner }}
     env:
       APP_VERSION: ${{ needs.version.outputs.version }}
-
+      FFMPEG_EDITION: ${{ matrix.edition }}
+      PACKAGE: FFmpegTools-${{ needs.version.outputs.version }}-${{ matrix.os }}-${{ matrix.edition }}
     steps:
-    - name: Checkout code
-      uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxcb-xinerama0 libxcb-cursor0 libxkbcommon-x11-0
+      - name: Install dependencies
+        run: python -m pip install PyQt6 pyinstaller platformdirs httpx "pydantic>=2"
+      - name: Download FFmpeg and ffprobe
+        if: matrix.edition == 'Bundled'
+        run: python scripts/download_ffmpeg_binaries.py
+      - name: Build application
+        run: pyinstaller ffmpeg_gui.spec --noconfirm
+      - name: Verify packaged tools
+        run: python scripts/check_packaged_tools.py
+      - name: Package application
+        shell: bash
+        working-directory: dist
+        run: |
+          case "$RUNNER_OS" in
+            Windows) 7z a -tzip "$PACKAGE.zip" FFmpegTools ;;
+            macOS) zip -yqr "$PACKAGE.zip" FFmpegTools.app ;;
+            Linux) tar -czf "$PACKAGE.tar.gz" FFmpegTools ;;
+          esac
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.PACKAGE }}
+          path: dist/${{ env.PACKAGE }}.*
+          if-no-files-found: error
+          retention-days: 30
 
-    - name: Set up Python
-      uses: actions/setup-python@v5
-      with:
-        python-version: '3.11'
-
-    - name: Install dependencies
-      run: |
-        python -m pip install --upgrade pip
-        pip install PyQt6 pyinstaller platformdirs httpx "pydantic>=2"
-
-    - name: Download FFmpeg binaries
-      run: |
-        python scripts/download_ffmpeg_binaries.py
-        echo "Checking downloaded files:"
-        dir src\ffmpeg_tui\resources\ffmpeg\ /s
-      shell: cmd
-
-    - name: Build with PyInstaller
-      run: pyinstaller ffmpeg_gui.spec --noconfirm
-
-    - name: Package application
-      run: |
-        cd dist
-        7z a -tzip FFmpegTools-${{ env.APP_VERSION }}-Windows.zip FFmpegTools
-
-    - name: Upload artifact
-      uses: actions/upload-artifact@v4
-      with:
-        name: FFmpegTools-Windows
-        path: dist/FFmpegTools-${{ env.APP_VERSION }}-Windows.zip
-        retention-days: 30
-
-  build-macos:
-    name: Build macOS
-    needs: version
-    runs-on: macos-latest
-    env:
-      APP_VERSION: ${{ needs.version.outputs.version }}
-
-    steps:
-    - name: Checkout code
-      uses: actions/checkout@v4
-
-    - name: Set up Python
-      uses: actions/setup-python@v5
-      with:
-        python-version: '3.11'
-
-    - name: Install dependencies
-      run: |
-        python -m pip install --upgrade pip
-        pip install PyQt6 pyinstaller platformdirs httpx "pydantic>=2"
-
-    - name: Download FFmpeg binaries
-      run: |
-        python scripts/download_ffmpeg_binaries.py
-        echo "Checking downloaded files:"
-        ls -lR src/ffmpeg_tui/resources/ffmpeg/
-
-    - name: Build with PyInstaller
-      run: pyinstaller ffmpeg_gui.spec --noconfirm
-
-    - name: Package macOS application
-      run: |
-        cd dist
-        zip -yr FFmpegTools-${{ env.APP_VERSION }}-macOS.zip FFmpegTools.app
-
-    - name: Upload artifact
-      uses: actions/upload-artifact@v4
-      with:
-        name: FFmpegTools-macOS
-        path: dist/FFmpegTools-${{ env.APP_VERSION }}-macOS.zip
-        retention-days: 30
-
-  build-linux:
-    name: Build Linux
-    needs: version
-    runs-on: ubuntu-latest
-    env:
-      APP_VERSION: ${{ needs.version.outputs.version }}
-
-    steps:
-    - name: Checkout code
-      uses: actions/checkout@v4
-
-    - name: Set up Python
-      uses: actions/setup-python@v5
-      with:
-        python-version: '3.11'
-
-    - name: Install system dependencies
-      run: |
-        sudo apt-get update
-        sudo apt-get install -y libxcb-xinerama0 libxcb-cursor0 libxkbcommon-x11-0
-
-    - name: Install Python dependencies
-      run: |
-        python -m pip install --upgrade pip
-        pip install PyQt6 pyinstaller platformdirs httpx "pydantic>=2"
-
-    - name: Download FFmpeg binaries
-      run: |
-        python scripts/download_ffmpeg_binaries.py
-        echo "Checking downloaded files:"
-        ls -lR src/ffmpeg_tui/resources/ffmpeg/
-
-    - name: Build with PyInstaller
-      run: pyinstaller ffmpeg_gui.spec --noconfirm
-
-    - name: Package application
-      run: |
-        cd dist
-        tar -czf FFmpegTools-${{ env.APP_VERSION }}-Linux.tar.gz FFmpegTools
-
-    - name: Upload artifact
-      uses: actions/upload-artifact@v4
-      with:
-        name: FFmpegTools-Linux
-        path: dist/FFmpegTools-${{ env.APP_VERSION }}-Linux.tar.gz
-        retention-days: 30
-
-  # 如果是打 tag，自动创建 Release
   release:
     name: Create Release
-    needs: [build-windows, build-macos, build-linux]
+    needs: build
     runs-on: ubuntu-latest
     if: startsWith(github.ref, 'refs/tags/v')
     permissions:
       contents: write
-
     steps:
-    - name: Download all artifacts
-      uses: actions/download-artifact@v4
-      with:
-        path: artifacts
-
-    - name: Create Release
-      uses: softprops/action-gh-release@v1
-      with:
-        files: |
-          artifacts/FFmpegTools-Windows/*.zip
-          artifacts/FFmpegTools-macOS/*.zip
-          artifacts/FFmpegTools-Linux/*.tar.gz
-        draft: false
-        prerelease: false
-        generate_release_notes: true
-      env:
-        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+      - name: Publish all six packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for os in macOS Windows Linux; do
+            ext=zip
+            if [[ "$os" == Linux ]]; then ext=tar.gz; fi
+            for edition in Bundled Lite; do
+              test -s "artifacts/FFmpegTools-${GITHUB_REF_NAME#v}-$os-$edition.$ext"
+            done
+          done
+          gh release create "$GITHUB_REF_NAME" artifacts/* --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --title "FFmpeg Tools $GITHUB_REF_NAME" \
+            --notes '每个平台任选一个压缩包。**Bundled 内置版**含 FFmpeg 和 ffprobe，解压即可用。**Lite 轻量版**不含这两个工具，可使用本机安装或在设置中按需下载。macOS 适用于 Apple 芯片，Windows 和 Linux 适用于 x64。'

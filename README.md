@@ -14,9 +14,16 @@
 
 从 [Releases](https://github.com/chenglun11/ffmpeg-tools/releases) 下载对应平台的版本：
 
-- **macOS (Apple Silicon)**: `FFmpegTools-0.4.6-macOS.zip`
-- **Windows (x64)**: `FFmpegTools-0.4.6-Windows.zip`
-- **Linux (x64)**: `FFmpegTools-0.4.6-Linux.tar.gz`
+每个平台有两种版本，任选一个即可。
+
+- **Bundled 内置版**包含 FFmpeg 和 ffprobe，解压后可离线使用。
+- **Lite 轻量版**不包含这两个工具。可将 ffmpeg 和 ffprobe 加入 PATH 后重启应用，或在设置页选择一键自动安装。启动时不会自动下载。macOS 也会检查 Homebrew 的默认安装目录。
+
+| 平台 | 内置版 | 轻量版 |
+| --- | --- | --- |
+| macOS Apple Silicon | `macOS-Bundled.zip` | `macOS-Lite.zip` |
+| Windows x64 | `Windows-Bundled.zip` | `Windows-Lite.zip` |
+| Linux x64 | `Linux-Bundled.tar.gz` | `Linux-Lite.tar.gz` |
 
 ### macOS
 解压后双击 `FFmpegTools.app` 运行。首次打开可能需要在"系统设置 → 隐私与安全性"中允许。
@@ -26,7 +33,7 @@
 
 ### Linux
 ```bash
-tar -xzf FFmpegTools-0.4.6-Linux.tar.gz
+tar -xzf FFmpegTools-0.4.7-Linux-Bundled.tar.gz
 ./FFmpegTools/FFmpegTools
 ```
 
@@ -47,12 +54,14 @@ python -m ffmpeg_tui.gui
 ```
 
 ### 打包
-先下载当前平台的 FFmpeg，再打包应用。构建脚本与设置页共用下载源。macOS 使用 imageio-ffmpeg，Windows 和 Linux 优先使用包含 ffprobe 的 BtbN 构建。PyPI 备用包只提供 FFmpeg，程序会校验包的 SHA-256。
+先下载当前平台的 FFmpeg，再打包应用。构建脚本与设置页共用下载源。macOS 使用 imageio-ffmpeg，Windows 和 Linux 优先使用包含 ffprobe 的 BtbN 构建。若下载包不含 ffprobe，程序会从 GitHub 的 ffmpeg-static 补齐，失败时使用 npm 备用包。两个来源均校验文件摘要。
 
 ```bash
 python scripts/download_ffmpeg_binaries.py
 pyinstaller ffmpeg_gui.spec --noconfirm
 ```
+
+轻量版无需下载二进制文件，直接运行 `FFMPEG_EDITION=Lite pyinstaller ffmpeg_gui.spec --noconfirm`。
 
 ## 技术栈
 

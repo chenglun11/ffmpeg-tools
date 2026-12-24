@@ -68,6 +68,7 @@ class FFmpegManager:
 
     def check_installation(self) -> bool:
         """Return True if a usable FFmpeg is found (bundled, local dir, or system PATH)."""
+        self._ffmpeg_path = self._ffprobe_path = None
         # 1. Check bundled FFmpeg first (内置版本优先)
         bundled_ffmpeg = _get_bundled_ffmpeg_path()
         if bundled_ffmpeg is not None and self.verify_installation(bundled_ffmpeg):
@@ -86,14 +87,17 @@ class FFmpegManager:
             self._ffprobe_path = local_ffprobe if local_ffprobe.is_file() else None
             return True
 
-        # 3. Check system PATH
-        sys_ffmpeg = shutil.which("ffmpeg")
-        if sys_ffmpeg is not None:
-            ffmpeg_path = Path(sys_ffmpeg)
-            if self.verify_installation(ffmpeg_path):
-                self._ffmpeg_path = ffmpeg_path
-                sys_ffprobe = shutil.which("ffprobe")
-                self._ffprobe_path = Path(sys_ffprobe) if sys_ffprobe else None
+        # Finder launches usually omit the Homebrew bin directories from PATH.
+        search = shutil.which("ffmpeg")
+        candidates = [Path(search)] if search else []
+        if platform.system() == "Darwin":
+            candidates.extend([Path("/opt/homebrew/bin/ffmpeg"), Path("/usr/local/bin/ffmpeg")])
+        for path in candidates:
+            if path.is_file() and self.verify_installation(path):
+                self._ffmpeg_path = path
+                probe = path.with_name(f"ffprobe{_EXE_SUFFIX}")
+                other = shutil.which("ffprobe")
+                self._ffprobe_path = probe if probe.is_file() else Path(other) if other else None
                 return True
 
         return False

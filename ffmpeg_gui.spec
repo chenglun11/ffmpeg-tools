@@ -32,24 +32,18 @@ else:  # linux
 spec_dir = os.path.dirname(os.path.abspath(SPEC))
 ffmpeg_src_dir = os.path.join(spec_dir, "src", "ffmpeg_tui", "resources", "ffmpeg", platform_dir)
 
-# 验证 FFmpeg 文件存在
-ffmpeg_binary = "ffmpeg.exe" if system == "windows" else "ffmpeg"
-ffmpeg_binary_path = os.path.join(ffmpeg_src_dir, ffmpeg_binary)
-
-if not os.path.isfile(ffmpeg_binary_path):
-    raise FileNotFoundError(
-        f"FFmpeg binary not found: {ffmpeg_binary_path}\n"
-        f"Run first: python scripts/download_ffmpeg_binaries.py"
-    )
-
-print(f"[OK] Found FFmpeg: {ffmpeg_binary_path} ({os.path.getsize(ffmpeg_binary_path) / 1024 / 1024:.1f} MB)")
-
-ffmpeg_resources = [
-    (
-        ffmpeg_src_dir,
-        f"ffmpeg_tui/resources/ffmpeg/{platform_dir}",
-    ),
-]
+# Explicit file list keeps cached binaries and archives out of Lite packages.
+edition = os.environ.get("FFMPEG_EDITION", "Bundled")
+if edition not in ("Bundled", "Lite"):
+    raise ValueError(f"Unknown FFMPEG_EDITION: {edition}")
+ffmpeg_resources = []
+if edition == "Bundled":
+    for tool in ("ffmpeg", "ffprobe"):
+        filename = tool + (".exe" if system == "windows" else "")
+        source = os.path.join(ffmpeg_src_dir, filename)
+        if not os.path.isfile(source):
+            raise FileNotFoundError(f"{source} missing. Run scripts/download_ffmpeg_binaries.py")
+        ffmpeg_resources.append((source, f"ffmpeg_tui/resources/ffmpeg/{platform_dir}"))
 
 a = Analysis(
     ["src/ffmpeg_tui/gui/__main__.py"],

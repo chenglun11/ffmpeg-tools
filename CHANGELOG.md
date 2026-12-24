@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.4.7] - 2026-12-24
+
+- macOS、Windows、Linux 各提供 Bundled 内置版和 Lite 轻量版。
+- 内置版均包含 FFmpeg 和 ffprobe。轻量版支持自行安装或在设置中按需下载两项工具。
+- 增加 ffprobe 状态显示、macOS Homebrew 路径检测，以及发布前的媒体读写检查。
+
 ## [0.4.6] - 2026-12-24
 
 - 修复 macOS 下载 FFmpeg 时旧域名无法解析的问题。优先使用 GitHub Releases，失败后自动切换到 PyPI。

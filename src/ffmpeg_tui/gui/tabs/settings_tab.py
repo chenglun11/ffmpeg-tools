@@ -55,6 +55,8 @@ class SettingsTab(QWidget):
         )
         form.addRow("版本:", self._version_label)
 
+        self._probe_label = QLabel()
+        form.addRow("ffprobe:", self._probe_label)
         layout.addWidget(group)
 
         # Buttons
@@ -62,7 +64,7 @@ class SettingsTab(QWidget):
         self._detect_btn = QPushButton("重新检测")
         self._auto_install_btn = QPushButton("🚀 一键自动安装")
         self._auto_install_btn.setObjectName("primaryBtn")
-        self._auto_install_btn.setToolTip("自动下载并安装最新版本的 FFmpeg")
+        self._auto_install_btn.setToolTip("下载并安装 FFmpeg 和 ffprobe")
         self._download_btn = QPushButton("手动下载安装")
         btn_row.addWidget(self._detect_btn)
         btn_row.addWidget(self._auto_install_btn)
@@ -126,6 +128,9 @@ class SettingsTab(QWidget):
 
     def _refresh(self) -> None:
         installed = self._manager.check_installation()
+        probe = self._manager.get_ffprobe_path() if installed else None
+        self._probe_label.setText("已就绪" if probe else "未检测到")
+        self._probe_label.setToolTip(str(probe or ""))
         if installed:
             path = self._manager.get_ffmpeg_path()
             path_str = str(path) if path else "-"
@@ -148,12 +153,12 @@ class SettingsTab(QWidget):
             self._version_label.setToolTip(version)
 
             # 内置版本隐藏安装按钮
-            if is_bundled:
+            if is_bundled and probe:
                 self._auto_install_btn.hide()
                 self._download_btn.hide()
             else:
-                self._auto_install_btn.setEnabled(False)
-                self._download_btn.setEnabled(False)
+                self._auto_install_btn.setEnabled(not probe)
+                self._download_btn.setEnabled(not probe)
                 self._auto_install_btn.show()
                 self._download_btn.show()
         else:
@@ -173,7 +178,7 @@ class SettingsTab(QWidget):
         reply = QMessageBox.question(
             self,
             "自动安装 FFmpeg",
-            "将从 GitHub 下载 FFmpeg，失败时自动切换到 PyPI 备用源。\n\n是否继续？",
+            "将下载 FFmpeg 和 ffprobe，主源不可用时自动切换备用源。\n\n是否继续？",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.Yes,
         )

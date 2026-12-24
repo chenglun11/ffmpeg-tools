@@ -1,5 +1,6 @@
 """Shared FFmpeg sources and installer for the application and release builds."""
 
+import gzip
 import hashlib
 import lzma
 import platform
@@ -79,6 +80,46 @@ def download_urls(key: str) -> tuple[str, str]:
     return primary, wheel
 
 
+# GitHub ffmpeg-static and npm @ffprobe-installer, pinned independently.
+_PROBES = {
+    "darwin-arm64": (
+        "darwin-arm64",
+        "d986a8ec7b030899fe66a8a288ed809a3543338705a3ce178cfb85869c5d80be",
+        "https://registry.npmjs.org/@ffprobe-installer/darwin-arm64/-/darwin-arm64-5.0.1.tgz",
+        "bf0342363a241fc85f91b97a9bde732021f0912ce112f0c2dc6541714a791d7f"
+        "3ee30b17d7448fdc1f9b1aeafb5d4cd3219e1c429809984200c7a4d4c117a932",
+    ),
+    "darwin-x86_64": (
+        "darwin-x64",
+        "d4da574d6e2e197bd259b47d69cf262df9e312af24ad960444f6d806d3d4c186",
+        "https://registry.npmjs.org/@ffprobe-installer/darwin-x64/-/darwin-x64-5.1.0.tgz",
+        "27e606b1c64ca50725160df53b871f5511a60e9915b10d9f66e8e851d3000187"
+        "0fd0db6aa42e3d1ecdd2589a4176c181e157aa3ade534e6d6f499433b3536484",
+    ),
+    "win64": (
+        "win32-x64",
+        "f309e6223ad89d2fe54bccd420a7709b66fd27540674e92309578ed491a43c8d",
+        "https://registry.npmjs.org/@ffprobe-installer/win32-x64/-/win32-x64-5.1.0.tgz",
+        "8cc198780824add9f87b6bef62dfea6a4807444dc23e3bb86e7e5399d3dfa009"
+        "b50655f5998f5cc8c77c81fe6f4b323c807f19ab959003202499e917ffc4d24e",
+    ),
+    "linux-x86_64": (
+        "linux-x64",
+        "25d9b6ccb05e3d9de9e04e31e2506d8dd7f9f0418981965ac6df12e8d3afd067",
+        "https://registry.npmjs.org/@ffprobe-installer/linux-x64/-/linux-x64-5.2.0.tgz",
+        "0f751ea932d83cdb3ba4158f2d46067a13dd455a94f1e002a31e0e672de96546"
+        "5ab71c9ed982a5bc1c047da2dd2f5bf667814e0252d4866b34918f26f24a9244",
+    ),
+    "linux-arm64": (
+        "linux-arm64",
+        "2ab6aba60ee84412dff9188720703376cb4e7aaf7e0b5e43aa8249f2acae5bf8",
+        "https://registry.npmjs.org/@ffprobe-installer/linux-arm64/-/linux-arm64-5.2.0.tgz",
+        "5f556f5ad94bb3a49c3fbddb8952ee1c3e6884a24ab0c4dad2f69f08448e7a7e"
+        "263a835e2c061bc4e5710d601d173f5ca598118a5a058f9403ea70e3f04dbcc9",
+    ),
+}
+
+
 def _extract(archive: Path, key: str) -> list[Path]:
     """Copy only regular binaries to fixed names, never extract archive paths."""
     suffix = ".exe" if key == "win64" else ""
@@ -116,6 +157,58 @@ def _extract(archive: Path, key: str) -> list[Path]:
     return binaries
 
 
+async def _download_probe(client, key, directory, status, verify):
+    """Stage ffprobe alongside an FFmpeg-only wheel before installing either tool."""
+    arch, sha256, backup, sha512 = _PROBES[key]
+    primary = (
+        f"https://github.com/eugeneware/ffmpeg-static/releases/download/b6.1.1/ffprobe-{arch}.gz"
+    )
+    target = directory / ("ffprobe.exe" if key == "win64" else "ffprobe")
+    errors = []
+    for label, url, digest, expected in (
+        ("GitHub", primary, hashlib.sha256(), sha256),
+        ("npm", backup, hashlib.sha512(), sha512),
+    ):
+        if status:
+            status(f"正在从 {label} 下载 ffprobe…")
+        try:
+            archive = directory / url.rsplit("/", 1)[1]
+            async with client.stream("GET", url) as response:
+                response.raise_for_status()
+                with archive.open("wb") as output:
+                    async for chunk in response.aiter_bytes(65536):
+                        digest.update(chunk)
+                        output.write(chunk)
+            if digest.hexdigest() != expected:
+                raise ValueError("ffprobe 校验失败")
+            with target.open("wb") as output:
+                if url == primary:
+                    with gzip.open(archive) as source:
+                        shutil.copyfileobj(source, output)
+                else:
+                    with tarfile.open(archive, "r:gz") as tar:
+                        member = tar.getmember("package/" + target.name)
+                        if not member.isfile():
+                            raise ValueError("ffprobe 文件无效")
+                        with tar.extractfile(member) as source:
+                            shutil.copyfileobj(source, output)
+            target.chmod(0o755)
+            if verify and not verify(target):
+                raise ValueError("ffprobe 无法运行")
+            return target
+        except (
+            httpx.HTTPError,
+            ValueError,
+            gzip.BadGzipFile,
+            tarfile.TarError,
+            EOFError,
+            KeyError,
+            zlib.error,
+        ) as exc:
+            errors.append(f"{label}：{exc}")
+    raise RuntimeError("ffprobe 下载失败。\n" + "\n".join(errors))
+
+
 async def install_ffmpeg(
     key: str,
     destination: Path,
@@ -148,8 +241,11 @@ async def install_ffmpeg(
                     if archive.suffix == ".whl" and digest.hexdigest() != _WHEELS[key][1]:
                         raise ValueError("文件 SHA-256 校验失败")
                     binaries = _extract(archive, key)
-                    if verify and not verify(Path(temp) / executable):
-                        raise ValueError("FFmpeg 无法运行")
+                    for binary in binaries:
+                        if verify and not verify(binary):
+                            raise ValueError(
+                                f"{'FFmpeg' if binary.name == executable else 'ffprobe'} 无法运行"
+                            )
                 except (
                     httpx.HTTPError,
                     ValueError,
@@ -166,6 +262,9 @@ async def install_ffmpeg(
                     )
                     errors.append(f"{label}：{reason or type(exc).__name__}")
                     continue
+                probe = Path(temp) / ("ffprobe.exe" if key == "win64" else "ffprobe")
+                if probe not in binaries:
+                    binaries.append(await _download_probe(client, key, Path(temp), status, verify))
                 for binary in binaries:
                     binary.replace(destination / binary.name)
                 return destination / executable
