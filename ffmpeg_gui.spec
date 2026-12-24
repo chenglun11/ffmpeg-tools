@@ -8,9 +8,10 @@ from PyInstaller.utils.hooks import collect_all
 
 app_version = os.environ.get("APP_VERSION", "0.1.0")
 
-# 彻底收集所有关键依赖（pydantic + PyQt6）
+# QtCore、QtGui 和 QtWidgets 由 PyInstaller 的 Qt hooks 收集。
+# 全量收集 PyQt6 会额外打包未使用的 Qt Quick 框架并在 macOS 上产生重复链接。
 _collected_datas, _collected_binaries, _collected_hiddenimports = [], [], []
-for _pkg in ("pydantic", "pydantic_core", "PyQt6"):
+for _pkg in ("pydantic", "pydantic_core"):
     d, b, h = collect_all(_pkg)
     _collected_datas += d
     _collected_binaries += b

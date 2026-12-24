@@ -14,9 +14,9 @@
 
 从 [Releases](https://github.com/chenglun11/ffmpeg-tools/releases) 下载对应平台的版本：
 
-- **macOS (Apple Silicon)**: `FFmpegTools-0.4.5-macOS.zip`
-- **Windows (x64)**: `FFmpegTools-0.4.5-Windows.zip`
-- **Linux (x64)**: `FFmpegTools-0.4.5-Linux.tar.gz`
+- **macOS (Apple Silicon)**: `FFmpegTools-0.4.6-macOS.zip`
+- **Windows (x64)**: `FFmpegTools-0.4.6-Windows.zip`
+- **Linux (x64)**: `FFmpegTools-0.4.6-Linux.tar.gz`
 
 ### macOS
 解压后双击 `FFmpegTools.app` 运行。首次打开可能需要在"系统设置 → 隐私与安全性"中允许。
@@ -26,7 +26,7 @@
 
 ### Linux
 ```bash
-tar -xzf FFmpegTools-0.4.5-Linux.tar.gz
+tar -xzf FFmpegTools-0.4.6-Linux.tar.gz
 ./FFmpegTools/FFmpegTools
 ```
 
